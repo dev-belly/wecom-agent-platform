@@ -32,7 +32,7 @@ test('live lookup uses the deterministic contract API and forwards cancellation'
     assert.equal(options.method, 'POST')
     assert.equal(options.headers.Authorization, 'Bearer example')
     assert.deepEqual(JSON.parse(options.body), { contract_id: '001' })
-    assert.equal(options.signal, controller.signal)
+    assert.equal(options.signal.aborted, false)
     return Response.json({ count: 0, returned_count: 0, truncated: false, results: [] })
   })
   assert.equal((await queryContracts('https://example.test/', ' example ', { contract_id: '001' }, controller.signal)).count, 0)
@@ -49,7 +49,7 @@ test('live pages preserve the submitted filters and pin the index revision', asy
     assert.equal(endpoint.pathname, '/api/contracts/query')
     assert.deepEqual(Object.fromEntries(endpoint.searchParams), { offset: '10', index_revision: 'stored-revision' })
     assert.deepEqual(JSON.parse(options.body), filters)
-    assert.equal(options.signal, signal)
+    assert.equal(options.signal.aborted, false)
     return Response.json(response)
   })
   const request = () => queryContracts('https://example.test', 'example', filters, signal, page)
@@ -80,6 +80,34 @@ test('a rebuilt index surfaces a conflict that the browser can reset', async (t)
     }),
     (error) => error instanceof ContractQueryError && error.status === 409 && /重新查询第一页/.test(error.message),
   )
+})
+
+test('contract queries time out if headers arrive but the response body stays open', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const caller = new AbortController()
+  let signal
+  let beginBody
+  const bodyStarted = new Promise((resolve) => { beginBody = resolve })
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    signal = options.signal
+    return {
+      ok: true, status: 200,
+      json: () => new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason))
+        beginBody()
+      }),
+    }
+  })
+  const result = queryContracts('https://example.test', '', {}, caller.signal).catch((error) => error)
+  try {
+    await bodyStarted
+    t.mock.timers.tick(60_000)
+    assert.equal(signal.aborted, true)
+    assert.match((await result).message, /请求超时/)
+  } finally {
+    caller.abort()
+    await result
+  }
 })
 
 test('malformed nested contract fields return an error before rendering', async (t) => {

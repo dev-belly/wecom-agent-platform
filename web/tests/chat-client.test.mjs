@@ -8,7 +8,7 @@ test('live request sends its abort signal and key only to the selected backend',
   let requestedUrl = ''
   globalThis.fetch = async (url, options) => {
     requestedUrl = url
-    assert.equal(options.signal, controller.signal)
+    assert.equal(options.signal.aborted, false)
     assert.equal(options.headers.Authorization, 'Bearer secret')
     assert.deepEqual(JSON.parse(options.body), { message: 'hello' })
     return Response.json({
@@ -39,6 +39,26 @@ test('switching modes can abort an outstanding live request', async () => {
     await assert.rejects(pending, { name: 'AbortError' })
   } finally {
     globalThis.fetch = originalFetch
+  }
+})
+
+test('a live chat request times out when the backend never returns headers', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const caller = new AbortController()
+  let signal
+  t.mock.method(globalThis, 'fetch', (_url, options) => {
+    signal = options.signal
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+  })
+  const result = sendToBackend('https://example.test', '查询合同', '', caller.signal).catch((error) => error)
+  try {
+    t.mock.timers.tick(60_000)
+    assert.equal(signal.aborted, true)
+    assert.match((await result).message, /请求超时/)
+    assert.equal(caller.signal.aborted, false)
+  } finally {
+    caller.abort()
+    await result
   }
 })
 

@@ -56,11 +56,10 @@ export async function queryContracts(
   const pagination = page ? '?' + new URLSearchParams({
     offset: String(page.offset), index_revision: page.index_revision,
   }) : ''
-  const response = await postBackend(baseUrl, '/api/contracts/query' + pagination, apiKey, filters, signal)
-  const data: unknown = await response.json().catch(() => null)
-  if (!response.ok) {
+  const { ok, status, data } = await postBackend(baseUrl, '/api/contracts/query' + pagination, apiKey, filters, signal)
+  if (!ok) {
     const detail = backendErrorDetail(data)
-    throw new ContractQueryError(response.status, detail ? ' · ' + detail : '')
+    throw new ContractQueryError(status, detail ? ' · ' + detail : '')
   }
   if (!isRecord(data)) throw new Error('合同查询返回格式无效')
   const { count, returned_count, truncated, results } = data

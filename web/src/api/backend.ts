@@ -3,6 +3,8 @@ export interface BackendConnection {
   apiKey: string
 }
 
+const BACKEND_TIMEOUT_MS = 60_000
+
 export function normalizeBackendUrl(value: string): string {
   let url: URL
   try {
@@ -29,17 +31,27 @@ export function backendErrorDetail(value: unknown): string {
 
 export async function postBackend(
   baseUrl: string, path: string, apiKey: string, body: object, signal?: AbortSignal,
-): Promise<Response> {
+): Promise<{ status: number; ok: boolean; data: unknown }> {
   const endpoint = normalizeBackendUrl(baseUrl) + path
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   const key = apiKey.trim()
   if (key) headers.Authorization = 'Bearer ' + key
+  const deadline = new AbortController()
+  const requestSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal
+  const timer = setTimeout(() => deadline.abort(new Error('后端请求超时，请重试。')), BACKEND_TIMEOUT_MS)
   try {
-    return await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body), signal })
+    requestSignal.throwIfAborted()
+    const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body), signal: requestSignal })
+    const data: unknown = await response.json().catch(() => null)
+    requestSignal.throwIfAborted()
+    return { status: response.status, ok: response.ok, data }
   } catch (error) {
-    if (!signal?.aborted && error instanceof TypeError) {
+    requestSignal.throwIfAborted()
+    if (error instanceof TypeError) {
       throw new Error('无法连接后端。请检查服务地址、运行状态和跨域配置。')
     }
     throw error
+  } finally {
+    clearTimeout(timer)
   }
 }
