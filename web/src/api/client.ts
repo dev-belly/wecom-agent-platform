@@ -8,15 +8,14 @@ export async function sendToBackend(
   apiKey: string,
   signal?: AbortSignal,
 ): Promise<Message> {
-  const res = await postBackend(baseUrl, '/api/chat', apiKey, { message: query }, signal)
-  const data: unknown = await res.json().catch(() => null)
+  const { ok, status, data } = await postBackend(baseUrl, '/api/chat', apiKey, { message: query }, signal)
 
-  if (!res.ok) {
+  if (!ok) {
     const detail = backendErrorDetail(data)
     return {
       id: crypto.randomUUID(),
       role: 'assistant',
-      content: `后端请求失败（HTTP ${res.status}）${detail ? `：${detail}` : ''}`,
+      content: `后端请求失败（HTTP ${status}）${detail ? `：${detail}` : ''}`,
       error: true,
     }
   }
