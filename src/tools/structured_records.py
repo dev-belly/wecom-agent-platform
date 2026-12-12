@@ -53,6 +53,8 @@ def normalize_row(row: dict) -> tuple[dict, dict[str, str]]:
             raise ValueError(f"字段 {canonical} 存在冲突")
         normalized[canonical] = value
         if unit and canonical in {"contract_amount", "holding_value"}:
+            if canonical in units and units[canonical] != unit:
+                raise ValueError(f"字段 {canonical} 的金额单位存在冲突")
             units[canonical] = unit
     return normalized, units
 

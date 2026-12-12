@@ -223,6 +223,26 @@ def test_conflicting_aliases_fail_instead_of_omitting_a_record():
     assert parse_money("0.1", "CNY")[0] == Decimal("0.1")
 
 
+@pytest.mark.parametrize("headers", [
+    ("持仓市值(元)", "持仓市值（万元）"),
+    ("持仓市值（万元）", "持仓市值(元)"),
+])
+def test_equal_numbers_with_conflicting_units_cannot_enter_a_total(build_index, headers):
+    row = holding()
+    del row["持仓市值"]
+    row.update(dict.fromkeys(headers, "2"))
+    with pytest.raises(ValueError, match="holding_value.*单位存在冲突"):
+        CustomerHoldingTool(build_index([row])).execute(customer_id="C10086")
+
+
+def test_contract_aliases_must_agree_on_the_unit():
+    with pytest.raises(ValueError, match="contract_amount.*单位存在冲突"):
+        normalize_row({"合同金额(万元)": "2", "contract_amount（亿元）": "2"})
+
+    row, units = normalize_row({"合同金额(万元)": "2", "contract_amount（万元）": "2"})
+    assert parse_money(row["contract_amount"], unit=units["contract_amount"]) == (Decimal("20000"), "CNY")
+
+
 def test_empty_selection_is_distinct_from_a_zero_valued_holding(build_index):
     tool = CustomerHoldingTool(build_index([holding(持仓市值="0.00")]))
     zero = tool.execute(customer_id="C10086")
