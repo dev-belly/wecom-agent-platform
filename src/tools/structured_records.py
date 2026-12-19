@@ -7,6 +7,7 @@ ambiguous money is rejected instead of contributing a guessed zero to a total.
 from __future__ import annotations
 
 import re
+import sys
 from decimal import Context, Decimal, localcontext
 
 from src.parsers.pdf_parser import FIELD_STANDARDIZATION, FinancialPDFParser
@@ -16,6 +17,12 @@ _CURRENCIES = {
     "美元": "USD", "US$": "USD", "港元": "HKD", "欧元": "EUR",
 }
 _UNITS = {"": 1, "元": 1, "万": 10_000, "万元": 10_000, "亿": 100_000_000, "亿元": 100_000_000}
+_MAX_DIGITS = 38
+# One row can use all source digits plus the largest unit multiplier.
+# Another can place its last digit 37 places after the decimal point.
+# A materialized list has at most sys.maxsize rows, including carry digits.
+_UNIT_DIGITS = len(str(max(_UNITS.values()))) - 1
+SUM_PRECISION = _MAX_DIGITS + _UNIT_DIGITS + (_MAX_DIGITS - 1) + len(str(sys.maxsize))
 _MONEY = re.compile(
     r"^(?P<prefix>人民币|CNY|RMB|USD|HKD|EUR|US\$)?\s*"
     r"(?P<number>[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*"
@@ -53,6 +60,8 @@ def normalize_row(row: dict) -> tuple[dict, dict[str, str]]:
             raise ValueError(f"字段 {canonical} 存在冲突")
         normalized[canonical] = value
         if unit and canonical in {"contract_amount", "holding_value"}:
+            if canonical in units and units[canonical] != unit:
+                raise ValueError(f"字段 {canonical} 的金额单位存在冲突")
             units[canonical] = unit
     return normalized, units
 
@@ -68,8 +77,8 @@ def parse_money(value: object, currency: object = None, unit: str = "") -> tuple
     if not match:
         raise ValueError("金额缺失或格式不明确")
     number = match["number"].replace(",", "")
-    if sum(character.isdigit() for character in number) > 38:
-        raise ValueError("金额超过支持的 38 位数字精度")
+    if sum(character.isdigit() for character in number) > _MAX_DIGITS:
+        raise ValueError(f"金额超过支持的 {_MAX_DIGITS} 位数字精度")
     value_unit = match["unit"] or ""
     if unit not in _UNITS or (unit and value_unit and _UNITS[unit] != _UNITS[value_unit]):
         raise ValueError("表头与金额单位不一致")

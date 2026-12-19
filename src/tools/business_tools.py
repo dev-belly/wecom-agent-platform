@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from src.retrieval.hybrid_retriever import HybridRetriever
 from src.retrieval.index_snapshot import IndexSnapshot
 from src.tools.structured_records import (
+    SUM_PRECISION,
     decimal_text,
     normalize_currency,
     normalize_row,
@@ -285,7 +286,7 @@ class CustomerHoldingTool(BaseTool):
         totals: dict[str, Decimal] = {}
         incomplete = 0
         warnings: list[str] = []
-        with localcontext(Context(prec=64)):
+        with localcontext(Context(prec=SUM_PRECISION)):
             for record, units in self._table_rows(snapshot):
                 row = record["parsed"]
                 if not (row.get("customer_id") or row.get("customer_name")) or not row.get("product_code"):

@@ -4,6 +4,7 @@ All records are fictional. Tests use the actual BM25 index ingestion, tools and
 HTTP routes; no model, vector dependency, download or external account is used.
 """
 
+import itertools
 import sys
 from decimal import Decimal, Inexact, Overflow, Rounded, localcontext
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -150,6 +151,22 @@ def test_holding_money_never_rounds_through_float(build_index):
     assert result["total_value"] == "9007199254740993.03"
 
 
+def test_holding_total_survives_cancellation_in_every_input_order(build_index):
+    large = "9" * 38 + "亿元"
+    small = "0." + "0" * 36 + "1"
+    rows = [
+        holding("000001", 持仓市值=large),
+        holding("000002", 持仓市值=small),
+        holding("000003", 持仓市值="-" + large),
+    ]
+    for ordered in itertools.permutations(rows):
+        result = CustomerHoldingTool(build_index(ordered)).execute(customer_id="C10086")
+        assert result["count"] == 3
+        assert result["totals_complete"]
+        assert result["total_value"] == small
+        assert result["total_value_by_currency"] == {"CNY": small}
+
+
 def test_money_arithmetic_does_not_inherit_a_callers_decimal_context(build_index):
     tool = CustomerHoldingTool(build_index([
         holding("000001", 持仓市值="9007199254740993.01"),
@@ -221,6 +238,26 @@ def test_conflicting_aliases_fail_instead_of_omitting_a_record():
     with pytest.raises(ValueError, match="存在冲突"):
         normalize_row({"客户编号": "C1", "customer_id": "C2"})
     assert parse_money("0.1", "CNY")[0] == Decimal("0.1")
+
+
+@pytest.mark.parametrize("headers", [
+    ("持仓市值(元)", "持仓市值（万元）"),
+    ("持仓市值（万元）", "持仓市值(元)"),
+])
+def test_equal_numbers_with_conflicting_units_cannot_enter_a_total(build_index, headers):
+    row = holding()
+    del row["持仓市值"]
+    row.update(dict.fromkeys(headers, "2"))
+    with pytest.raises(ValueError, match="holding_value.*单位存在冲突"):
+        CustomerHoldingTool(build_index([row])).execute(customer_id="C10086")
+
+
+def test_contract_aliases_must_agree_on_the_unit():
+    with pytest.raises(ValueError, match="contract_amount.*单位存在冲突"):
+        normalize_row({"合同金额(万元)": "2", "contract_amount（亿元）": "2"})
+
+    row, units = normalize_row({"合同金额(万元)": "2", "contract_amount（万元）": "2"})
+    assert parse_money(row["contract_amount"], unit=units["contract_amount"]) == (Decimal("20000"), "CNY")
 
 
 def test_empty_selection_is_distinct_from_a_zero_valued_holding(build_index):
