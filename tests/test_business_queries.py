@@ -4,6 +4,7 @@ All records are fictional. Tests use the actual BM25 index ingestion, tools and
 HTTP routes; no model, vector dependency, download or external account is used.
 """
 
+import itertools
 import sys
 from decimal import Decimal, Inexact, Overflow, Rounded, localcontext
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -148,6 +149,22 @@ def test_holding_money_never_rounds_through_float(build_index):
         holding("000002", 持仓市值="0.02"),
     ])).execute(customer_id="C10086")
     assert result["total_value"] == "9007199254740993.03"
+
+
+def test_holding_total_survives_cancellation_in_every_input_order(build_index):
+    large = "9" * 38 + "亿元"
+    small = "0." + "0" * 36 + "1"
+    rows = [
+        holding("000001", 持仓市值=large),
+        holding("000002", 持仓市值=small),
+        holding("000003", 持仓市值="-" + large),
+    ]
+    for ordered in itertools.permutations(rows):
+        result = CustomerHoldingTool(build_index(ordered)).execute(customer_id="C10086")
+        assert result["count"] == 3
+        assert result["totals_complete"]
+        assert result["total_value"] == small
+        assert result["total_value_by_currency"] == {"CNY": small}
 
 
 def test_money_arithmetic_does_not_inherit_a_callers_decimal_context(build_index):
