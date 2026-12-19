@@ -226,7 +226,7 @@ npm audit            # 包括生产依赖和构建工具
 npm run build        # 产物输出到 web/dist/
 ```
 
-Vite 固定为 8.3.5；`web/package.json` 将 Tailwind 3 和 PostCSS nesting 使用的 `postcss-selector-parser` 覆盖为 7.1.6。该解析器覆盖跨越一个主版本，已用完整页面的生产 CSS 逐字节对照验证；调整依赖或新增样式时应重新检查测试、类型、构建与依赖审计。
+Vite 固定为 8.3.7；`web/package.json` 将 Tailwind 3 和 PostCSS nesting 使用的 `postcss-selector-parser` 覆盖为 7.1.6。该解析器覆盖跨越一个主版本，已用完整页面的生产 CSS 逐字节对照验证；调整依赖或新增样式时应重新检查测试、类型、构建与依赖审计。
 
 **已上线**：https://dev-belly.github.io/wecom-agent-platform/
 
